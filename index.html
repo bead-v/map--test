@@ -19,12 +19,27 @@
 			width: 100vw;
 			height: 100vh;
 		}
+		.leaflet-popup-content th,
+		.leaflet-popup-content td {
+			vertical-align: top;
+			text-align: left;
+			padding: 0.15rem 0.4rem;
+		}
+		.leaflet-popup-content table {
+			border-collapse: collapse;
+		}
+		.leaflet-popup-content th {
+			padding-right: 1rem;
+			white-space: nowrap;
+		}
+
 	</style>
 </head>
 <body>
 	<div id="map"></div>
 
 	<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+	<script src="https://cdn.jsdelivr.net/npm/papaparse@5.5.3/papaparse.min.js"></script>
 
 	<script>
 		const map = L.map('map').setView([46.05, 14.5], 8);
@@ -34,91 +49,74 @@
 			attribution: '&copy; OpenStreetMap contributors'
 		}).addTo(map);
 
-		const point = {
-			type: 'Feature',
-			properties: {
-				name: 'Test point',
-				description: 'This is a clickable point.'
-			},
-			geometry: {
-				type: 'Point',
-				coordinates: [14.5058, 46.0569]
+		function getFeatureColor(feature) {
+			const group = feature.properties['Narečna skupina'];
+
+			if (group === 'primorska') {
+				return '#d7191c';
 			}
-		};
 
-		const line = {
-			type: 'Feature',
-			properties: {
-				name: 'Test line',
-				description: 'This is a clickable line.'
-			},
-			geometry: {
-				type: 'LineString',
-				coordinates: [
-					[14.2, 46.0],
-					[14.5, 46.1],
-					[14.8, 46.0]
-				]
+			if (group === 'dolenjska') {
+				return '#2c7bb6';
 			}
-		};
 
-		const polygon = {
-			type: 'Feature',
-			properties: {
-				name: 'Test polygon',
-				description: 'This is a clickable polygon.'
-			},
-			geometry: {
-				type: 'Polygon',
-				coordinates: [[
-					[14.35, 45.9],
-					[14.75, 45.9],
-					[14.7, 46.15],
-					[14.3, 46.1],
-					[14.35, 45.9]
-				]]
+			return '#888888';
+		}
+
+		Papa.parse('tocke-jsln.tsv', {
+			download: true,
+			header: true,
+			delimiter: '\t',
+			skipEmptyLines: true,
+			complete: function(results) {
+				const data = {
+					type: 'FeatureCollection',
+					features: results.data
+						.filter(function(row) {
+							return row.Longitude && row.Latitude;
+						})
+						.map(function(row) {
+							return {
+								type: 'Feature',
+								properties: row,
+								geometry: {
+									type: 'Point',
+									coordinates: [
+										Number(row.Longitude),
+										Number(row.Latitude)
+									]
+								}
+							};
+						})
+				};
+
+				L.geoJSON(data, {
+					pointToLayer: function(feature, latlng) {
+						return L.circleMarker(latlng, {
+							radius: 6,
+							weight: 1,
+							color: '#000',
+							fillColor: getFeatureColor(feature),
+							fillOpacity: 0.9
+						});
+					},
+					onEachFeature: function(feature, layer) {
+						const rows = Object.entries(feature.properties)
+							.filter(function(entry) {
+								return entry[1];
+							})
+							.map(function(entry) {
+								return '<tr><th>' + entry[0] + '</th><td>' + entry[1] + '</td></tr>';
+							})
+							.join('');
+
+						layer.bindPopup(
+							'<table>' + rows + '</table>'
+						);
+					}
+				}).addTo(map);
 			}
-		};
-
-		const data = {
-			type: 'FeatureCollection',
-			features: [
-				point,
-				line,
-				polygon
-			]
-		};
-
-		L.geoJSON(data, {
-			style: function(feature) {
-				if (feature.geometry.type === 'LineString') {
-					return {
-						weight: 4
-					};
-				}
-
-				if (feature.geometry.type === 'Polygon') {
-					return {
-						weight: 2,
-						fillOpacity: 0.25
-					};
-				}
-			},pointToLayer: function(feature, latlng) {
-				return L.circleMarker(latlng, {
-					radius: 6,
-					weight: 1,
-					color: '#000',
-					fillColor: getFeatureColor(feature),
-					fillOpacity: 0.9
-				});
-			},
-			onEachFeature: function(feature, layer) {
-				layer.bindPopup(
-					'<strong>' + feature.properties.name + '</strong><br>' +
-					feature.properties.description
-				);
-			}
-		}).addTo(map);
+		});
 	</script>
 </body>
 </html>
