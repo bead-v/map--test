@@ -1,0 +1,124 @@
+<!doctype html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Leaflet test map</title>
+
+	<link
+		rel="stylesheet"
+		href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+	>
+
+	<style>
+		body {
+			margin: 0;
+		}
+
+		#map {
+			width: 100vw;
+			height: 100vh;
+		}
+	</style>
+</head>
+<body>
+	<div id="map"></div>
+
+	<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+	<script>
+		const map = L.map('map').setView([46.05, 14.5], 8);
+
+		L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+			maxZoom: 19,
+			attribution: '&copy; OpenStreetMap contributors'
+		}).addTo(map);
+
+		const point = {
+			type: 'Feature',
+			properties: {
+				name: 'Test point',
+				description: 'This is a clickable point.'
+			},
+			geometry: {
+				type: 'Point',
+				coordinates: [14.5058, 46.0569]
+			}
+		};
+
+		const line = {
+			type: 'Feature',
+			properties: {
+				name: 'Test line',
+				description: 'This is a clickable line.'
+			},
+			geometry: {
+				type: 'LineString',
+				coordinates: [
+					[14.2, 46.0],
+					[14.5, 46.1],
+					[14.8, 46.0]
+				]
+			}
+		};
+
+		const polygon = {
+			type: 'Feature',
+			properties: {
+				name: 'Test polygon',
+				description: 'This is a clickable polygon.'
+			},
+			geometry: {
+				type: 'Polygon',
+				coordinates: [[
+					[14.35, 45.9],
+					[14.75, 45.9],
+					[14.7, 46.15],
+					[14.3, 46.1],
+					[14.35, 45.9]
+				]]
+			}
+		};
+
+		const data = {
+			type: 'FeatureCollection',
+			features: [
+				point,
+				line,
+				polygon
+			]
+		};
+
+		L.geoJSON(data, {
+			style: function(feature) {
+				if (feature.geometry.type === 'LineString') {
+					return {
+						weight: 4
+					};
+				}
+
+				if (feature.geometry.type === 'Polygon') {
+					return {
+						weight: 2,
+						fillOpacity: 0.25
+					};
+				}
+			},pointToLayer: function(feature, latlng) {
+				return L.circleMarker(latlng, {
+					radius: 6,
+					weight: 1,
+					color: '#000',
+					fillColor: getFeatureColor(feature),
+					fillOpacity: 0.9
+				});
+			},
+			onEachFeature: function(feature, layer) {
+				layer.bindPopup(
+					'<strong>' + feature.properties.name + '</strong><br>' +
+					feature.properties.description
+				);
+			}
+		}).addTo(map);
+	</script>
+</body>
+</html>
