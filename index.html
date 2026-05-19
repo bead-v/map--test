@@ -19,6 +19,7 @@
 			width: 100vw;
 			height: 100vh;
 		}
+
 		.leaflet-popup-content th,
 		.leaflet-popup-content td {
 			vertical-align: top;
@@ -33,6 +34,49 @@
 			white-space: nowrap;
 		}
 
+		.leaflet-popup-content .popup-title {
+			margin: 0 0 0.5rem 0;
+			font-size: 1rem;
+			line-height: 1.2;
+		}
+
+		.leaflet-popup-content .popup-description {
+			line-height: 1.35;
+			font-size: large;
+			font-family: Gentium, 'Times New Roman', Times, serif
+		}
+
+		.search-control {
+			background: white;
+			padding: 0.5rem;
+			border-radius: 0.25rem;
+			box-shadow: 0 1px 5px rgba(0, 0, 0, 0.4);
+			width: 260px;
+		}
+
+		.search-control input {
+			box-sizing: border-box;
+			width: 100%;
+			padding: 0.35rem;
+		}
+
+		.search-results {
+			margin-top: 0.35rem;
+			max-height: 220px;
+			overflow-y: auto;
+			font-size: 0.9rem;
+		}
+
+		.search-result {
+			padding: 0.25rem;
+			cursor: pointer;
+			border-bottom: 1px solid #ddd;
+		}
+
+		.search-result:hover {
+			background: #eee;
+		}
+
 	</style>
 </head>
 <body>
@@ -40,83 +84,380 @@
 
 	<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 	<script src="https://cdn.jsdelivr.net/npm/papaparse@5.5.3/papaparse.min.js"></script>
+	<script src="https://unpkg.com/leaflet-omnivore@0.3.4/leaflet-omnivore.min.js"></script>
 
 	<script>
-		const map = L.map('map').setView([46.05, 14.5], 8);
+		const map = L.map('map', {
+			renderer: L.canvas()
+		}).setView([46.05, 14.5], 8);
+		map.createPane('polygons');
+		map.getPane('polygons').style.zIndex = 400;
+		map.createPane('points');
+		map.getPane('points').style.zIndex = 650;
+		map.createPane('overlay');
+		map.getPane('overlay').style.zIndex = 350;
+		map.getPane('overlay').style.pointerEvents = 'none';
 
+		const searchableLayers = [];
+
+		function getFeatureTitle(properties) {
+			return properties.Name || properties.name || '(unnamed)';
+		}
+
+		function getSearchText(properties) {
+			return Object.values(properties)
+				.filter(function(value) {
+					return value;
+				})
+				.join(' ')
+				.toLowerCase();
+		}
+
+		function registerSearchableLayer(layer, feature) {
+			searchableLayers.push({
+				layer: layer,
+				feature: feature,
+				title: getFeatureTitle(feature.properties),
+				searchText: getSearchText(feature.properties)
+			});
+		}
+
+		function zoomToSearchResult(item) {
+			const layer = item.layer;
+
+			if (layer.getLatLng) {
+				map.setView(layer.getLatLng(), 11);
+			} else if (layer.getBounds) {
+				map.fitBounds(layer.getBounds(), {
+					padding: [30, 30]
+				});
+			}
+
+			layer.openPopup();
+		}
+
+		const SearchControl = L.Control.extend({
+			options: {
+				position: 'topright'
+			},
+
+			onAdd: function() {
+				const container = L.DomUtil.create('div', 'search-control');
+
+				container.innerHTML = `
+					<input type="search" placeholder="Search features">
+					<div class="search-results"></div>
+				`;
+
+				const input = container.querySelector('input');
+				const results = container.querySelector('.search-results');
+
+				L.DomEvent.disableClickPropagation(container);
+				L.DomEvent.disableScrollPropagation(container);
+
+				input.addEventListener('input', function() {
+					const query = input.value.trim().toLowerCase();
+
+					results.innerHTML = '';
+
+					if (query.length < 2) {
+						return;
+					}
+
+					const matches = searchableLayers
+						.filter(function(item) {
+							return item.searchText.includes(query);
+						})
+						.slice(0, 20);
+
+					matches.forEach(function(item) {
+						const result = document.createElement('div');
+
+						result.className = 'search-result';
+						result.textContent = item.title;
+
+						result.addEventListener('click', function() {
+							zoomToSearchResult(item);
+						});
+
+						results.appendChild(result);
+					});
+				});
+
+				return container;
+			}
+		});
+
+		map.addControl(new SearchControl());
+
+		/// OSM
 		L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
 			maxZoom: 19,
 			attribution: '&copy; OpenStreetMap contributors'
 		}).addTo(map);
 
+		///  STADIA
+		//L.tileLayer('https://tiles.stadiamaps.com/tiles/stamen_terrain/{z}/{x}/{y}{r}.{ext}', {
+		//	minZoom: 0,
+		//	maxZoom: 18,
+		//	attribution: '&copy; <a href="https://www.stadiamaps.com/" target="_blank">Stadia Maps</a> &copy; <a href="https://www.stamen.com/" target="_blank">Stamen Design</a> &copy; <a href="https://openmaptiles.org/" target="_blank">OpenMapTiles</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+		//	ext: 'png'
+		//}).addTo(map);
+
+		/// OTM
+		//L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+		//	maxZoom: 17,
+		//	attribution: 'Map data: &copy; OpenStreetMap contributors, SRTM | Map style: &copy; OpenTopoMap'
+		//}).addTo(map);
+		
+		/// ESRI
+		//L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
+		//	maxZoom: 19,
+		//	attribution: 'Tiles &copy; Esri'
+		//}).addTo(map);
+
+		L.rectangle(
+			[
+				[-90, -180],
+				[90, 180]
+			],
+			{
+				pane: 'overlay',
+				stroke: false,
+				fillColor: '#808080',
+				fillOpacity: 0.05
+			}
+		).addTo(map);
+
 		function getFeatureColor(feature) {
-			const group = feature.properties['Narečna skupina'];
+			const group = feature.properties['Narečje'];
 
-			if (group === 'primorska') {
-				return '#d7191c';
-			}
+			const colors = {
+				'ziljsko': '#e6194b',
+				'rožansko': '#3cb44b',
+				'obirsko': '#ffe119',
+				'podjunsko': '#4363d8',
+				'mežiško': '#f58231',
+				'severnopohorsko-remšniško': '#911eb4',
+				'rezijansko': '#46f0f0',
+				'tersko': '#f032e6',
+				'obsoško': '#bcf60c',
+				'nadiško': '#fabebe',
+				'briško': '#008080',
+				'kraško': '#e6beff',
+				'notranjsko': '#9a6324',
+				'istrsko': '#fffac8',
+				'tolminsko': '#800000',
+				'cerkljansko': '#aaffc3',
+				'črnovrško': '#808000',
+				'horjulsko': '#ffd8b1',
+				'poljansko': '#000075',
+				'škofjeloško': '#808080',
+				'ravnogorsko': '#ffd700',
+				'selško': '#dc143c',
+				'gorenjsko': '#00ced1',
+				'dolenjsko': '#ff8c00',
+				'čebranško': '#8a2be2',
+				'kostelsko': '#7fff00',
+				'južnobelokranjsko': '#d2691e',
+				'severnobelokranjsko': '#6495ed',
+				'posavsko': '#ff1493',
+				'zgornjesavinjsko': '#00bfff',
+				'srednjesavinjsko': '#228b22',
+				'srednještajersko': '#ff4500',
+				'kozjansko-bizeljsko': '#6a5acd',
+				'južnopohorsko': '#20b2aa',
+				'slovenskogoriško': '#9932cc',
+				'prleško': '#b8860b',
+				'haloško': '#008b8b',
+				'prekmursko': '#ff69b4',
+				'srednječakavsko': '#556b2f',
+				'vzhodnogoransko': '#cd5c5c',
+				'novo ikavsko': '#4682b4',
+				'vzhodnohercegovsko-krajiško': '#9acd32',
+				'kajkavsko/mešano kajkavsko': '#ff6347',
+				'južnočakavsko': '#40e0d0',
+				'mešani JZ-istrski govori': '#ba55d3',
+				'vzhodnobosansko': '#2e8b57',
+				'slavonsko': '#ff00ff',
+				'severnočakavsko': '#1e90ff',
+				'spodnjesotelsko': '#b22222',
+				'zagorsko-medmursko': '#32cd32',
+				'križevaško-podravsko': '#8b4513',
+				'turopoljsko-posavsko': '#4169e1',
+				'prigorsko': '#daa520',
+				'hrvaško': '#c71585',
+				'kajkavsko-čakavsko': '#00fa9a',
+				'hrvaškotorlaško': '#ff7f50',
+				'srbskotorlaško': '#7b68ee',
+				'zetsko-južnosandžaško': '#adff2f',
+				'prizrensko-timoško': '#708090'
+			};
 
-			if (group === 'dolenjska') {
-				return '#2c7bb6';
-			}
-
-			return '#888888';
+			return colors[group] || '#888888';
 		}
 
-		Papa.parse('tocke-jsln.tsv', {
-			download: true,
-			header: true,
-			delimiter: '\t',
-			skipEmptyLines: true,
-			complete: function(results) {
-				const data = {
-					type: 'FeatureCollection',
-					features: results.data
-						.filter(function(row) {
-							return row.Longitude && row.Latitude;
-						})
-						.map(function(row) {
-							return {
-								type: 'Feature',
-								properties: row,
-								geometry: {
-									type: 'Point',
-									coordinates: [
-										Number(row.Longitude),
-										Number(row.Latitude)
-									]
-								}
-							};
-						})
-				};
+		const kmlLayer = omnivore.kml('mymaps-leaflet.kml')
+			.on('ready', function() {
+				this.eachLayer(function(layer) {
+					const properties = layer.feature && layer.feature.properties
+						? layer.feature.properties
+						: {};
 
-				L.geoJSON(data, {
-					pointToLayer: function(feature, latlng) {
-						return L.circleMarker(latlng, {
-							radius: 6,
-							weight: 1,
-							color: '#000',
-							fillColor: getFeatureColor(feature),
-							fillOpacity: 0.9
+						if (layer.feature) {
+							registerSearchableLayer(layer, layer.feature);
+						}
+
+					if (layer.setStyle) {
+						layer.setStyle({
+							pane: 'polygons',
+							color: properties.leaflet_stroke || '#444444',
+							opacity: Number(properties.leaflet_stroke_opacity || 1),
+							weight: Number(properties.leaflet_stroke_width || 2),
+							fillColor: properties.leaflet_fill || properties.leaflet_stroke || '#444444',
+							fillOpacity: Number(properties.leaflet_fill_opacity || 0.25)
 						});
-					},
-					onEachFeature: function(feature, layer) {
-						const rows = Object.entries(feature.properties)
-							.filter(function(entry) {
-								return entry[1];
-							})
-							.map(function(entry) {
-								return '<tr><th>' + entry[0] + '</th><td>' + entry[1] + '</td></tr>';
-							})
-							.join('');
 
-						layer.bindPopup(
-							'<table>' + rows + '</table>'
-						);
+						layer.options.pane = 'polygons';
 					}
-				}).addTo(map);
+					const name = properties.name || properties.Name || '';
+					const description = properties.description || properties.Description || '';
+
+					layer.bindPopup(
+						'<h2 class="popup-title">' + name + '</h2>' +
+						'<div class="popup-description">' + description + '</div>'
+					);
+				});
+			})
+			.addTo(map);
+
+			function loadPointTsv(path) {
+				Papa.parse(path, {
+					download: true,
+					header: true,
+					delimiter: '\t',
+					skipEmptyLines: true,
+					complete: function(results) {
+						const data = {
+							type: 'FeatureCollection',
+							features: results.data
+								.filter(function(row) {
+									return row.Longitude && row.Latitude;
+								})
+								.map(function(row) {
+									return {
+										type: 'Feature',
+										properties: row,
+										geometry: {
+											type: 'Point',
+											coordinates: [
+												Number(row.Longitude),
+												Number(row.Latitude)
+											]
+										}
+									};
+								})
+						};
+
+						L.geoJSON(data, {
+							pane: 'points',
+							pointToLayer: function(feature, latlng) {
+								return L.circleMarker(latlng, {
+									pane: 'points',
+									radius: 4,
+									weight: 2,
+									color: '#FFF',
+									fillColor: getFeatureColor(feature),
+									fillOpacity: 1
+								});
+							},
+							onEachFeature: function(feature, layer) {
+								registerSearchableLayer(layer, feature);
+								const title = feature.properties.Name || '';
+
+								const rows = Object.entries(feature.properties)
+									.filter(function(entry) {
+										return entry[0] !== 'Name' && entry[1];
+									})
+									.map(function(entry) {
+										return '<tr><th>' + entry[0] + '</th><td>' + entry[1] + '</td></tr>';
+									})
+									.join('');
+
+								layer.bindPopup(
+									'<h2 class="popup-title">' + title + '</h2>' +
+									'<table>' + rows + '</table>'
+								);
+							}
+						}).addTo(map);
+					}
+				});
 			}
-		});
+			loadPointTsv('tocke-jsln.tsv');
+			//loadPointTsv('tocke-ssln.tsv');
+			//loadPointTsv('tocke-kajk.tsv');
+			//loadPointTsv('tocke-cak.tsv');
+			//loadPointTsv('tocke-stok.tsv');
+			//loadPointTsv('tocke-srb.tsv');
+
+		//Papa.parse('tocke-jsln.tsv', {
+		//	download: true,
+		//	header: true,
+		//	delimiter: '\t',
+		//	skipEmptyLines: true,
+		//	complete: function(results) {
+		//		const data = {
+		//			type: 'FeatureCollection',
+		//			features: results.data
+		//				.filter(function(row) {
+		//					return row.Longitude && row.Latitude;
+		//				})
+		//				.map(function(row) {
+		//					return {
+		//						type: 'Feature',
+		//						properties: row,
+		//						geometry: {
+		//							type: 'Point',
+		//							coordinates: [
+		//								Number(row.Longitude),
+		//								Number(row.Latitude)
+		//							]
+		//						}
+		//					};
+		//				})
+		//		};
+//
+		//		L.geoJSON(data, {
+		//			pointToLayer: function(feature, latlng) {
+		//				return L.circleMarker(latlng, {
+		//					pane: 'points',
+		//					radius: 5,
+		//					weight: 2,
+		//					color: '#FFF',
+		//					fillColor: getFeatureColor(feature),
+		//					fillOpacity: 1
+		//				});
+		//			},
+		//			onEachFeature: function(feature, layer) {
+		//				const title = feature.properties.Name || '';
+//
+		//				const rows = Object.entries(feature.properties)
+		//					.filter(function(entry) {
+		//						return entry[0] !== 'Name' && entry[1];
+		//					})
+		//					.map(function(entry) {
+		//						return '<tr><th>' + entry[0] + '</th><td>' + entry[1] + '</td></tr>';
+		//					})
+		//					.join('');
+//
+		//				layer.bindPopup(
+		//					'<h2 class="popup-title">' + title + '</h2>' +
+		//					'<table>' + rows + '</table>'
+		//				);
+		//			}
+		//		}).addTo(map);
+		//	}
+		//});
 	</script>
 </body>
 </html>
